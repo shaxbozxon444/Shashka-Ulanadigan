@@ -1,0 +1,6 @@
+{
+  "name": "Shashka Arena — Onlayn Shashka",
+  "description": "8x8 klassik rus shashkasi: aqlli bot, jonli onlayn bahslar, ELO reyting, yutuqlar va admin boshqaruv paneli.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
