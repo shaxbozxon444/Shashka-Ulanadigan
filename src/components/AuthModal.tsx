@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Award, LogOut, ShieldCheck, X } from 'lucide-react';
-import { ACHIEVEMENTS, COUNTRIES, getCountryByCode } from '../constants/gameData';
+import { ACHIEVEMENTS } from '../constants/gameData';
 import { gameStore } from '../services/gameStore';
 import { UserProfile } from '../types/game';
 
@@ -21,7 +21,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [nickname, setNickname] = useState('');
   const [password, setPassword] = useState('');
   const [googleEmail, setGoogleEmail] = useState('');
-  const [countryCode, setCountryCode] = useState('UZ');
   const [error, setError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -29,7 +28,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = gameStore.registerUser(nickname, password, countryCode);
+    const res = gameStore.registerUser(nickname, password, 'UZ');
     if (!res.ok) {
       setError(res.errorUz || 'Xatolik yuz berdi');
       return;
@@ -55,7 +54,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setError(null);
     const cleanEmail = googleEmail.trim() || 'oyinchi@gmail.com';
     const cleanName = nickname.trim() || cleanEmail.split('@')[0];
-    const res = gameStore.loginWithGoogleProfile(cleanName, cleanEmail, countryCode);
+    const res = gameStore.loginWithGoogleProfile(cleanName, cleanEmail, 'UZ');
     if (!res.ok) {
       setError(res.errorUz || 'Xatolik yuz berdi');
       return;
@@ -72,7 +71,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   // Profile View if already signed in
   if (currentUser) {
-    const country = getCountryByCode(currentUser.countryCode);
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
         <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#131C2A] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
@@ -93,13 +91,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           <div className="p-6 space-y-5">
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <span className="text-4xl leading-none">{country.flag}</span>
+                <div className="w-11 h-11 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-display font-bold text-lg flex items-center justify-center shrink-0">
+                  {currentUser.nickname.slice(0, 1).toUpperCase()}
+                </div>
                 <div>
                   <div className="text-lg font-bold text-slate-900 dark:text-slate-100">
                     {currentUser.nickname}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {country.nameUz} · {currentUser.authProvider === 'google' ? 'Google hisobi' : 'Mahalliy hisob'}
+                    {currentUser.authProvider === 'google' ? 'Google hisobi' : 'Mahalliy hisob'}
                   </div>
                 </div>
               </div>
@@ -138,25 +138,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-                Davlatni o&apos;zgartirish
-              </label>
-              <select
-                value={currentUser.countryCode}
-                onChange={(e) => {
-                  gameStore.updateCountry(currentUser.id, e.target.value);
-                  onAuthSuccess(gameStore.getCurrentUser());
-                }}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100"
-              >
-                {COUNTRIES.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.flag} {c.nameUz}
-                  </option>
-                ))}
-              </select>
-            </div>
 
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
@@ -287,22 +268,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Davlatingizni tanlang (majburiy)
-                </label>
-                <select
-                  value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
-                >
-                  {COUNTRIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.flag} {c.nameUz}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -402,22 +367,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Davlatingiz
-                </label>
-                <select
-                  value={countryCode}
-                  onChange={(e) => setCountryCode(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
-                >
-                  {COUNTRIES.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.flag} {c.nameUz}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
               <button
                 type="submit"

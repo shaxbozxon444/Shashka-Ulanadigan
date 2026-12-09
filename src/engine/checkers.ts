@@ -1,4 +1,4 @@
-import { BoardState, Move, Piece, PlayerColor, SquareCoord } from '../types/game';
+import type { BoardState, Move, Piece, PlayerColor, SquareCoord } from '../types/game.ts';
 
 const DIRS: [number, number][] = [
   [-1, -1],

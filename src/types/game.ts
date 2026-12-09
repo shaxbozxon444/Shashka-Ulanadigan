@@ -116,4 +116,4 @@ export interface OnlineRoom {
 
 export type BoardStyle = 'wood' | 'glass';
 export type ThemeMode = 'light' | 'dark';
-export type AppSection = 'play' | 'bot' | 'online' | 'ratings' | 'admin';
+export type AppSection = 'play' | 'bot' | 'online' | 'ratings';

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Award, Cpu, Crown, Flame, Globe, Shield, Trophy, Zap } from 'lucide-react';
-import { ACHIEVEMENTS, getCountryByCode } from '../constants/gameData';
+import { ACHIEVEMENTS } from '../constants/gameData';
 import { UserProfile } from '../types/game';
 
 interface RatingsViewProps {
@@ -60,7 +60,6 @@ export const RatingsView: React.FC<RatingsViewProps> = ({ users, currentUser }) 
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-900/40">
                 <th className="py-3 px-6">O&apos;rin</th>
                 <th className="py-3 px-4">O&apos;yinchi</th>
-                <th className="py-3 px-4">Davlat</th>
                 <th className="py-3 px-4 text-right">O&apos;yinlar</th>
                 <th className="py-3 px-4 text-right">G&apos;alabalar</th>
                 <th className="py-3 px-4 text-right">Seriya</th>
@@ -69,7 +68,6 @@ export const RatingsView: React.FC<RatingsViewProps> = ({ users, currentUser }) 
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
               {rankedUsers.map((player, index) => {
-                const country = getCountryByCode(player.countryCode);
                 const isMe = currentUser?.id === player.id;
                 const winRate =
                   player.totalGames > 0
@@ -95,12 +93,6 @@ export const RatingsView: React.FC<RatingsViewProps> = ({ users, currentUser }) 
                           (Siz)
                         </span>
                       )}
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-600 dark:text-slate-300">
-                      <span className="mr-1.5" aria-hidden="true">
-                        {country.flag}
-                      </span>
-                      <span>{country.nameUz}</span>
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
                       {player.totalGames}

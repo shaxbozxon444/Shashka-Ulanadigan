@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
+  Check,
+  Copy,
   Flag,
   Handshake,
+  Link2,
   RotateCcw,
   Send,
   Sparkles,
   Trophy,
   Users,
 } from 'lucide-react';
-import { ACHIEVEMENTS, QUICK_CHAT_OPTIONS, getCountryByCode } from '../constants/gameData';
+import { ACHIEVEMENTS, QUICK_CHAT_OPTIONS } from '../constants/gameData';
 import { chooseBotMove } from '../engine/bot';
 import {
   applyMove,
@@ -18,6 +21,7 @@ import {
   createInitialBoard,
 } from '../engine/checkers';
 import { gameStore } from '../services/gameStore';
+import { onlineClient } from '../services/onlineClient';
 import {
   BoardState,
   BoardStyle,
@@ -78,6 +82,7 @@ export const GameArena: React.FC<GameArenaProps> = ({
 
   // Online chat & clock
   const [chatText, setChatText] = useState('');
+  const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
   const lastMoveTimestampRef = useRef<number>(Date.now());
   const onlineRecordedRef = useRef<string | null>(null);
 
@@ -146,33 +151,6 @@ export const GameArena: React.FC<GameArenaProps> = ({
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, turn, winner, botColor, board, difficulty]);
-
-  // Auto-respond when playing against a seeded sparring room host
-  useEffect(() => {
-    if (
-      !isOnline ||
-      !activeRoom ||
-      activeRoom.status !== 'playing' ||
-      !activeRoom.hostId.startsWith('seed_') ||
-      activeRoom.turn !== 'white'
-    ) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      const move = chooseBotMove(activeRoom.board, 'white', 'medium', botConfigs);
-      if (!move) {
-        gameStore.finishRoom(activeRoom.id, 'black', 'Oqlar uchun yurish qolmadi');
-        return;
-      }
-      if (move.promoted) soundFX.playPromote();
-      else if (move.captures.length > 0) soundFX.playCapture();
-      else soundFX.playMove();
-      gameStore.makeOnlineMove(activeRoom.id, move, 1);
-    }, 750);
-
-    return () => window.clearTimeout(timer);
-  }, [isOnline, activeRoom, botConfigs]);
 
   // Online countdown timer ticker (visual + timeout check)
   const [nowTick, setNowTick] = useState(Date.now());
@@ -302,13 +280,12 @@ export const GameArena: React.FC<GameArenaProps> = ({
   };
 
   const handlePlayerMove = (move: Move) => {
-    if (isOnline && activeRoom) {
+    if (isOnline && activeRoom && currentUser) {
       if (move.promoted) soundFX.playPromote();
       else if (move.captures.length > 0) soundFX.playCapture();
       else soundFX.playMove();
 
-      const elapsed = Math.max(0, Math.floor((Date.now() - lastMoveTimestampRef.current) / 1000));
-      gameStore.makeOnlineMove(activeRoom.id, move, elapsed);
+      onlineClient.sendMove(activeRoom.id, currentUser.id, move);
       return;
     }
 
@@ -317,9 +294,8 @@ export const GameArena: React.FC<GameArenaProps> = ({
 
   const handleResign = () => {
     if (effectiveWinner) return;
-    if (isOnline && activeRoom && myOnlineColor) {
-      const opp: PlayerColor = myOnlineColor === 'white' ? 'black' : 'white';
-      gameStore.finishRoom(activeRoom.id, opp, "O'yinchi taslim bo'ldi");
+    if (isOnline && activeRoom && currentUser) {
+      onlineClient.resign(activeRoom.id, currentUser.id);
       return;
     }
     if (mode === 'bot') {
@@ -334,9 +310,20 @@ export const GameArena: React.FC<GameArenaProps> = ({
     if (!isOnline || !activeRoom || !currentUser) return;
     const msg = (textToSend ?? chatText).trim();
     if (!msg) return;
-    gameStore.sendRoomChat(activeRoom.id, currentUser, msg);
+    onlineClient.sendChat(activeRoom.id, currentUser, msg);
     soundFX.playChat();
     if (!textToSend) setChatText('');
+  };
+
+  const handleCopyCode = (type: 'code' | 'link') => {
+    if (!activeRoom) return;
+    const text =
+      type === 'code'
+        ? activeRoom.code
+        : `${window.location.origin}/?room=${activeRoom.code}`;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedType(type);
+    window.setTimeout(() => setCopiedType(null), 1800);
   };
 
   const piecesCount = useMemo(() => countPieces(effectiveBoard), [effectiveBoard]);
@@ -345,20 +332,15 @@ export const GameArena: React.FC<GameArenaProps> = ({
     : mode === 'bot' && humanColor === 'black';
 
   // Build top (opponent) and bottom (player) card data
-  const userCountry = getCountryByCode(currentUser?.countryCode);
   const topPlayer = useMemo(() => {
     if (isOnline && activeRoom) {
       const topIsWhite = flippedBoard;
       const name = topIsWhite ? activeRoom.hostName : activeRoom.guestName || 'Kutilmoqda...';
-      const country = getCountryByCode(
-        topIsWhite ? activeRoom.hostCountry : activeRoom.guestCountry
-      );
       const elo = topIsWhite ? activeRoom.hostElo : activeRoom.guestElo;
       const color: PlayerColor = topIsWhite ? 'white' : 'black';
       return {
         name,
-        flag: country.flag,
-        countryName: country.nameUz,
+        subtitle: 'Onlayn raqib',
         elo,
         color,
         capturedCount: color === 'white' ? 12 - piecesCount.black : 12 - piecesCount.white,
@@ -370,8 +352,7 @@ export const GameArena: React.FC<GameArenaProps> = ({
     if (mode === 'bot') {
       return {
         name: `Bot (${botConfigs[difficulty].labelUz})`,
-        flag: '🤖',
-        countryName: `Chuqurlik: ${botConfigs[difficulty].depth}`,
+        subtitle: `Chuqurlik: ${botConfigs[difficulty].depth}`,
         elo: difficulty === 'easy' ? 1050 : difficulty === 'medium' ? 1220 : 1420,
         color: botColor,
         capturedCount: botColor === 'white' ? 12 - piecesCount.black : 12 - piecesCount.white,
@@ -382,8 +363,7 @@ export const GameArena: React.FC<GameArenaProps> = ({
 
     return {
       name: '2-o‘yinchi (Qoralar)',
-      flag: '♟️',
-      countryName: 'Mahalliy partiya',
+      subtitle: 'Mahalliy partiya',
       elo: null as number | null,
       color: 'black' as PlayerColor,
       capturedCount: 12 - piecesCount.white,
@@ -408,15 +388,11 @@ export const GameArena: React.FC<GameArenaProps> = ({
     if (isOnline && activeRoom) {
       const bottomIsWhite = !flippedBoard;
       const name = bottomIsWhite ? activeRoom.hostName : activeRoom.guestName || 'Kutilmoqda...';
-      const country = getCountryByCode(
-        bottomIsWhite ? activeRoom.hostCountry : activeRoom.guestCountry
-      );
       const elo = bottomIsWhite ? activeRoom.hostElo : activeRoom.guestElo;
       const color: PlayerColor = bottomIsWhite ? 'white' : 'black';
       return {
         name,
-        flag: country.flag,
-        countryName: country.nameUz,
+        subtitle: 'Siz',
         elo,
         color,
         capturedCount: color === 'white' ? 12 - piecesCount.black : 12 - piecesCount.white,
@@ -428,8 +404,7 @@ export const GameArena: React.FC<GameArenaProps> = ({
     if (mode === 'bot') {
       return {
         name: currentUser ? currentUser.nickname : 'Mehmon',
-        flag: currentUser ? userCountry.flag : '🇺🇿',
-        countryName: currentUser ? userCountry.nameUz : "O'zbekiston",
+        subtitle: 'Siz',
         elo: currentUser?.elo ?? 1200,
         color: humanColor,
         capturedCount: humanColor === 'white' ? 12 - piecesCount.black : 12 - piecesCount.white,
@@ -440,8 +415,7 @@ export const GameArena: React.FC<GameArenaProps> = ({
 
     return {
       name: currentUser ? `${currentUser.nickname} (Oqlar)` : '1-o‘yinchi (Oqlar)',
-      flag: currentUser ? userCountry.flag : '🇺🇿',
-      countryName: 'Mahalliy partiya',
+      subtitle: 'Mahalliy partiya',
       elo: currentUser?.elo ?? null,
       color: 'white' as PlayerColor,
       capturedCount: 12 - piecesCount.black,
@@ -457,7 +431,6 @@ export const GameArena: React.FC<GameArenaProps> = ({
     effectiveTurn,
     mode,
     currentUser,
-    userCountry,
     humanColor,
     effectiveWinner,
   ]);
@@ -487,9 +460,14 @@ export const GameArena: React.FC<GameArenaProps> = ({
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-2xl leading-none shrink-0" aria-hidden="true">
-              {topPlayer.flag}
-            </span>
+            <span
+              aria-hidden="true"
+              className={`w-7 h-7 rounded-full border-2 shrink-0 ${
+                topPlayer.color === 'white'
+                  ? 'bg-gradient-to-b from-white to-[#E2DFD7] border-[#B8B0A0]'
+                  : 'bg-gradient-to-b from-[#334155] to-[#0F172A] border-[#475569]'
+              }`}
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -502,7 +480,7 @@ export const GameArena: React.FC<GameArenaProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span>{topPlayer.countryName}</span>
+                <span>{topPlayer.subtitle}</span>
                 <span>·</span>
                 <span>{topPlayer.color === 'white' ? 'Oq toshlar' : 'Qora toshlar'}</span>
                 <span>·</span>
@@ -527,18 +505,46 @@ export const GameArena: React.FC<GameArenaProps> = ({
 
         {/* Waiting Room Banner if Online host waiting */}
         {isOnline && activeRoom?.status === 'waiting' && (
-          <div className="px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 py-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-amber-900 dark:text-amber-200">
-              Raqib kutilmoqda. Xona kodi:{' '}
-              <span className="font-mono font-bold select-all">{activeRoom.code}</span>
+              Raqib kutilmoqda · Xona kodi:{' '}
+              <span className="font-mono text-base font-bold select-all">
+                {activeRoom.code}
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={onExitOnlineRoom}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900/50 whitespace-nowrap"
-            >
-              Lobbi ga qaytish
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleCopyCode('code')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors whitespace-nowrap"
+              >
+                {copiedType === 'code' ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedType === 'code' ? 'Nusxalandi!' : 'Kodni nusxalash'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCopyCode('link')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition-colors whitespace-nowrap"
+              >
+                {copiedType === 'link' ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Link2 className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedType === 'link' ? 'Havola nusxalandi!' : 'Havolani nusxalash'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onExitOnlineRoom}
+                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-100 hover:bg-amber-100 dark:hover:bg-amber-900/50 whitespace-nowrap"
+              >
+                Lobbiga qaytish
+              </button>
+            </div>
           </div>
         )}
 
@@ -562,9 +568,14 @@ export const GameArena: React.FC<GameArenaProps> = ({
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="text-2xl leading-none shrink-0" aria-hidden="true">
-              {bottomPlayer.flag}
-            </span>
+            <span
+              aria-hidden="true"
+              className={`w-7 h-7 rounded-full border-2 shrink-0 ${
+                bottomPlayer.color === 'white'
+                  ? 'bg-gradient-to-b from-white to-[#E2DFD7] border-[#B8B0A0]'
+                  : 'bg-gradient-to-b from-[#334155] to-[#0F172A] border-[#475569]'
+              }`}
+            />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -577,7 +588,7 @@ export const GameArena: React.FC<GameArenaProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span>{bottomPlayer.countryName}</span>
+                <span>{bottomPlayer.subtitle}</span>
                 <span>·</span>
                 <span>{bottomPlayer.color === 'white' ? 'Oq toshlar' : 'Qora toshlar'}</span>
                 <span>·</span>

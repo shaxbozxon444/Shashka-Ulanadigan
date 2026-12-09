@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Moon, Sun, Volume2, VolumeX } from 'lucide-react';
-import { AdminPanel } from './components/AdminPanel';
 import { AuthModal } from './components/AuthModal';
 import { GameArena } from './components/GameArena';
 import { OnlineLobby } from './components/OnlineLobby';
 import { RatingsView } from './components/RatingsView';
-import { getCountryByCode } from './constants/gameData';
 import { gameStore } from './services/gameStore';
+import { onlineClient } from './services/onlineClient';
 import {
   AppSection,
   BoardStyle,
@@ -20,9 +19,22 @@ import {
 import { soundFX } from './utils/sound';
 
 export default function App() {
-  const [section, setSection] = useState<AppSection>('play');
-  const [arenaMode, setArenaMode] = useState<'bot' | 'online' | 'local'>('bot');
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [initialRoomCode] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('room') || '').trim();
+  });
+
+  const [section, setSection] = useState<AppSection>(() =>
+    initialRoomCode ? 'online' : 'play'
+  );
+  const [arenaMode, setArenaMode] = useState<'bot' | 'online' | 'local'>(() =>
+    initialRoomCode ? 'online' : 'bot'
+  );
+  const [activeRoom, setActiveRoom] = useState<OnlineRoom | null>(null);
+  const [onlineRooms, setOnlineRooms] = useState<OnlineRoom[]>([]);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
 
   const [theme, setTheme] = useState<ThemeMode>(() => gameStore.getTheme());
   const [boardStyle, setBoardStyle] = useState<BoardStyle>(() => gameStore.getBoardStyle());
@@ -40,7 +52,6 @@ export default function App() {
   const [botConfigs, setBotConfigs] = useState<
     Record<BotDifficulty, BotDifficultyConfig>
   >(() => gameStore.getBotConfigs());
-  const [rooms, setRooms] = useState<OnlineRoom[]>(() => gameStore.getRooms());
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
@@ -61,30 +72,54 @@ export default function App() {
     gameStore.setSoundEnabled(soundEnabled);
   }, [soundEnabled]);
 
-  // Subscribe to real-time store updates (same tab + cross-tab BroadcastChannel)
+  // Subscribe to local user/stats/settings store
   useEffect(() => {
     const refresh = () => {
       setCurrentUser(gameStore.getCurrentUser());
       setUsers(gameStore.getUsers());
       setCategories(gameStore.getCategories());
       setBotConfigs(gameStore.getBotConfigs());
-      setRooms(gameStore.getRooms());
     };
     const unsubscribe = gameStore.subscribe(refresh);
     return unsubscribe;
   }, []);
 
-  const activeRoom = activeRoomId
-    ? rooms.find((r) => r.id === activeRoomId) || null
-    : null;
+  // Subscribe to real-time WebSocket multiplayer server
+  useEffect(() => {
+    const unsubLobby = onlineClient.subscribeLobby((rooms) => {
+      setOnlineRooms(rooms);
+    });
+    const unsubRoom = onlineClient.subscribeRoom((room) => {
+      setActiveRoom(room);
+      if (room) {
+        setOnlineError(null);
+        setArenaMode('online');
+        setSection('online');
+      }
+    });
+    const unsubErr = onlineClient.subscribeErrors((msg) => {
+      setOnlineError(msg);
+    });
+    const unsubStatus = onlineClient.subscribeStatus((connected) => {
+      setWsConnected(connected);
+    });
+
+    return () => {
+      unsubLobby();
+      unsubRoom();
+      unsubErr();
+      unsubStatus();
+    };
+  }, []);
 
   const navigateTo = (target: AppSection) => {
+    setOnlineError(null);
     setSection(target);
     if (target === 'bot') {
-      setActiveRoomId(null);
+      onlineClient.leaveRoom();
       setArenaMode('bot');
     } else if (target === 'play') {
-      if (!activeRoomId && arenaMode === 'online') {
+      if (!activeRoom && arenaMode === 'online') {
         setArenaMode('bot');
       }
     } else if (target === 'online') {
@@ -92,24 +127,16 @@ export default function App() {
     }
   };
 
-  const handleEnterRoom = (room: OnlineRoom) => {
-    setActiveRoomId(room.id);
-    setArenaMode('online');
-    setSection('online');
-  };
-
   const handleExitOnlineRoom = () => {
-    setActiveRoomId(null);
+    onlineClient.leaveRoom();
+    setActiveRoom(null);
   };
-
-  const userCountry = getCountryByCode(currentUser?.countryCode);
 
   const navItems: { id: AppSection; label: string }[] = [
     { id: 'play', label: "O'yin" },
     { id: 'bot', label: 'Bot bilan' },
     { id: 'online', label: 'Onlayn' },
     { id: 'ratings', label: 'Reyting' },
-    { id: 'admin', label: 'Admin' },
   ];
 
   return (
@@ -126,7 +153,7 @@ export default function App() {
             Shashka Arena
           </button>
 
-          {/* Zone 2: 5 concise single-line nav links */}
+          {/* Zone 2: 4 concise single-line nav links */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400">
             {navItems.map((item) => {
               const active = section === item.id;
@@ -155,7 +182,7 @@ export default function App() {
               className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors whitespace-nowrap shrink-0"
             >
               {currentUser
-                ? `${userCountry.flag} ${currentUser.nickname} · ${currentUser.elo}`
+                ? `${currentUser.nickname} · ${currentUser.elo}`
                 : 'Kirish'}
             </button>
           </div>
@@ -296,7 +323,8 @@ export default function App() {
               onOpenAuth={() => setAuthModalOpen(true)}
               onModeChange={(nextMode) => {
                 if (nextMode !== 'online') {
-                  setActiveRoomId(null);
+                  onlineClient.leaveRoom();
+                  setActiveRoom(null);
                   setArenaMode(nextMode);
                   setSection('play');
                 }
@@ -306,23 +334,16 @@ export default function App() {
             <OnlineLobby
               currentUser={currentUser}
               categories={categories}
-              rooms={rooms}
-              onEnterRoom={handleEnterRoom}
-              onOpenAuth={() => setAuthModalOpen(true)}
+              rooms={onlineRooms}
+              initialJoinCode={initialRoomCode}
+              serverError={onlineError}
+              isConnected={wsConnected}
+              onUserReady={(user) => setCurrentUser(user)}
             />
           ))}
 
         {section === 'ratings' && (
           <RatingsView users={users} currentUser={currentUser} />
-        )}
-
-        {section === 'admin' && (
-          <AdminPanel
-            users={users}
-            categories={categories}
-            botConfigs={botConfigs}
-            rooms={rooms}
-          />
         )}
       </main>
 

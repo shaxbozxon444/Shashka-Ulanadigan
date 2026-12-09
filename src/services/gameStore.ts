@@ -26,7 +26,6 @@ const KEYS = {
   THEME: 'shashka_arena_theme_v1',
   BOARD_STYLE: 'shashka_arena_board_style_v1',
   SOUND: 'shashka_arena_sound_v1',
-  ADMIN_AUTH: 'shashka_arena_admin_session_v1',
 };
 
 const SYNC_CHANNEL = 'shashka_arena_realtime_channel';
@@ -188,6 +187,72 @@ class GameStore {
   public logout() {
     localStorage.removeItem(KEYS.CURRENT_USER_ID);
     this.broadcast();
+  }
+
+  public ensureQuickProfile(
+    nickname: string,
+    countryCode: string
+  ): { ok: boolean; user?: UserProfile; errorUz?: string } {
+    const cleanName = nickname.trim();
+    if (cleanName.length < 2 || cleanName.length > 20) {
+      return { ok: false, errorUz: "Ism kamida 2 ta belgidan iborat bo'lsin." };
+    }
+
+    const current = this.getCurrentUser();
+    const users = this.getUsers();
+    if (current) {
+      const updated: UserProfile = {
+        ...current,
+        nickname: cleanName,
+        countryCode: countryCode || current.countryCode,
+        lastActiveAt: Date.now(),
+      };
+      this.saveUsers(users.map((u) => (u.id === current.id ? updated : u)));
+      return { ok: true, user: updated };
+    }
+
+    // Reuse existing quick guest profile if matching nickname without password, or create new
+    const existingQuick = users.find(
+      (u) => !u.passwordHash && u.nickname.toLowerCase() === cleanName.toLowerCase()
+    );
+    if (existingQuick) {
+      const updated = {
+        ...existingQuick,
+        countryCode: countryCode || existingQuick.countryCode,
+        lastActiveAt: Date.now(),
+      };
+      this.saveUsers(users.map((u) => (u.id === existingQuick.id ? updated : u)));
+      localStorage.setItem(KEYS.CURRENT_USER_ID, updated.id);
+      this.broadcast();
+      return { ok: true, user: updated };
+    }
+
+    const newUser: UserProfile = {
+      id: `player_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      nickname: cleanName,
+      authProvider: 'local',
+      countryCode: countryCode || 'UZ',
+      role: 'player',
+      banned: false,
+      elo: 1200,
+      totalGames: 0,
+      wins: 0,
+      losses: 0,
+      draws: 0,
+      winStreak: 0,
+      bestStreak: 0,
+      onlineGames: 0,
+      hardBotWins: 0,
+      kingPromotions: 0,
+      unlockedAchievements: [],
+      createdAt: Date.now(),
+      lastActiveAt: Date.now(),
+    };
+
+    this.saveUsers([...users, newUser]);
+    localStorage.setItem(KEYS.CURRENT_USER_ID, newUser.id);
+    this.broadcast();
+    return { ok: true, user: newUser };
   }
 
   private hashPassword(pw: string): string {
@@ -576,52 +641,6 @@ class GameStore {
   public removeRoom(roomId: string) {
     const rooms = this.getRooms().filter((r) => r.id !== roomId);
     this.saveRooms(rooms);
-  }
-
-  // Admin actions
-  public isAdminAuthenticated(): boolean {
-    return sessionStorage.getItem(KEYS.ADMIN_AUTH) === 'true';
-  }
-
-  public verifyAdminCredentials(username: string, password: string): boolean {
-    const ok = username.trim() === 'admin' && password === 'shashka2026';
-    if (ok) {
-      sessionStorage.setItem(KEYS.ADMIN_AUTH, 'true');
-    }
-    return ok;
-  }
-
-  public logoutAdmin() {
-    sessionStorage.removeItem(KEYS.ADMIN_AUTH);
-  }
-
-  public toggleBanUser(userId: string) {
-    const users = this.getUsers().map((u) =>
-      u.id === userId ? { ...u, banned: !u.banned } : u
-    );
-    this.saveUsers(users);
-  }
-
-  public resetUserStats(userId: string) {
-    const users = this.getUsers().map((u) =>
-      u.id === userId
-        ? {
-            ...u,
-            elo: 1200,
-            totalGames: 0,
-            wins: 0,
-            losses: 0,
-            draws: 0,
-            winStreak: 0,
-            bestStreak: 0,
-            onlineGames: 0,
-            hardBotWins: 0,
-            kingPromotions: 0,
-            unlockedAchievements: [],
-          }
-        : u
-    );
-    this.saveUsers(users);
   }
 }
 
